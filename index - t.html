@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.5, user-scalable=yes">
+    <title>家校预约 - 教师管理后台</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background: #e6f0f7;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        .container {
+            max-width: 1000px;
+            width: 100%;
+            margin: 0 auto;
+        }
+        .header {
+            background: white;
+            border-radius: 20px;
+            padding: 1.2rem 1.5rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 8px 16px rgba(0,40,70,0.1);
+        }
+        .header h1 {
+            color: #154e6b;
+            font-size: 1.6rem;
+            text-align: center;
+        }
+        .section {
+            margin-bottom: 2rem;
+        }
+        .section-title {
+            color: #144a63;
+            font-size: 1.3rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 3px solid #8cc0e6;
+        }
+        .record-card {
+            background: white;
+            border-radius: 16px;
+            padding: 1.2rem 1.5rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 6px 12px rgba(0,35,60,0.08);
+            border-left: 6px solid #6fb4e0;
+        }
+        .record-card.completed {
+            border-left-color: #2f8f5b;
+            background: #f8fffc;
+            opacity: 0.9;
+        }
+        .record-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.8rem 1.5rem;
+            margin-bottom: 1rem;
+            font-size: 0.95rem;
+        }
+        .meta-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .meta-item span {
+            color: #154e6b;
+            font-weight: 500;
+        }
+        .meta-item .label {
+            color: #4a7a9c;
+            font-weight: 600;
+            min-width: 60px;
+        }
+        .record-time {
+            background: #eff7ff;
+            padding: 0.4rem 0.8rem;
+            border-radius: 12px;
+            font-size: 0.9rem;
+            color: #0b3b5a;
+            margin-bottom: 1rem;
+            display: inline-block;
+        }
+        .card-actions {
+            display: flex;
+            gap: 0.8rem;
+            justify-content: flex-end;
+            margin-top: 0.5rem;
+            padding-top: 0.8rem;
+            border-top: 1px dashed #c5dcee;
+        }
+        .btn {
+            padding: 0.5rem 1.2rem;
+            border-radius: 12px;
+            border: none;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        .btn-complete {
+            background: #1e8044;
+            color: white;
+        }
+        .btn-undo {
+            background: #26648b;
+            color: white;
+        }
+        .btn-delete {
+            background: #b13e3e;
+            color: white;
+        }
+        .empty-tip {
+            background: #f2faff;
+            border-radius: 16px;
+            padding: 2rem;
+            text-align: center;
+            color: #2d627b;
+            border: 2px dashed #9bc2de;
+            font-size: 1rem;
+        }
+        /* 加载样式 */
+        .loading {
+            text-align: center;
+            color: #154e6b;
+            font-size: 1.1rem;
+            padding: 3rem 0;
+        }
+    </style>
+    <!-- 引入腾讯云CloudBase SDK -->
+    <script src="https://imgcache.qq.com/qcloud/cloudbase-js-sdk/1.16.1/cloudbase.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📋 家校预约 - 教师管理后台</h1>
+        </div>
+
+        <!-- 待处理预约 -->
+        <div class="section">
+            <div class="section-title">⏳ 待处理预约（共<span id="pendingCount">0</span>条）</div>
+            <div id="pendingList" class="record-list">
+                <div class="loading">正在加载预约数据...</div>
+            </div>
+        </div>
+
+        <!-- 已完成预约 -->
+        <div class="section">
+            <div class="section-title">✅ 已完成预约（共<span id="completedCount">0</span>条）</div>
+            <div id="completedList" class="record-list">
+                <div class="loading">正在加载预约数据...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ========== 数据库核心配置 - 替换成你的环境ID ==========
+        const app = cloudbase.init({
+            env: "my-web-db-0gr2073d0c9f26fe" // 🔴 这里替换为你的腾讯云环境ID
+        });
+        const db = app.database();
+        const coll = db.collection("pageDate"); // 集合名和家长页保持一致
+
+        // 全局数据
+        let allRecords = [];
+
+        // 工具函数：格式化时间/转义字符
+        function escapeHtml(unsafe) {
+            if (!unsafe) return '';
+            return String(unsafe).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        // 加载所有预约数据
+        async function loadAllRecords() {
+            try {
+                const res = await coll.get();
+                allRecords = [];
+                // 从数据库读取数据
+                if (res.data.length > 0) {
+                    const allData = res.data[0].allData || {};
+                    allRecords = allData.records || [];
+                    // 补全字段，防止数据异常
+                    allRecords = allRecords.map(r => ({
+                        id: r.id || Date.now(),
+                        childName: r.childName || '未知',
+                        relation: r.relation || '未知',
+                        contact: r.contact || '未知',
+                        signupTime: r.signupTime || '未知',
+                        intentTime: r.intentTime || '未选择',
+                        completed: r.completed || false,
+                        completeTime: r.completeTime || ''
+                    }));
+                }
+                renderRecords(); // 渲染数据
+            } catch (err) {
+                console.error('加载数据失败：', err);
+                document.getElementById('pendingList').innerHTML = '<div class="empty-tip">❌ 数据加载失败，请检查网络或数据库配置</div>';
+                document.getElementById('completedList').innerHTML = '<div class="empty-tip">❌ 数据加载失败，请检查网络或数据库配置</div>';
+            }
+        }
+
+        // 渲染预约记录（分待处理/已完成）
+        function renderRecords() {
+            const pendingRecords = allRecords.filter(r => !r.completed); // 待处理
+            const completedRecords = allRecords.filter(r => r.completed); // 已完成
+            const pendingList = document.getElementById('pendingList');
+            const completedList = document.getElementById('completedList');
+            const pendingCount = document.getElementById('pendingCount');
+            const completedCount = document.getElementById('completedCount');
+
+            // 更新数量
+            pendingCount.innerText = pendingRecords.length;
+            completedCount.innerText = completedRecords.length;
+
+            // 渲染待处理列表
+            if (pendingRecords.length === 0) {
+                pendingList.innerHTML = '<div class="empty-tip">📭 暂无待处理预约</div>';
+            } else {
+                pendingList.innerHTML = pendingRecords.map(r => renderRecordCard(r, false)).join('');
+            }
+
+            // 渲染已完成列表
+            if (completedRecords.length === 0) {
+                completedList.innerHTML = '<div class="empty-tip">✅ 暂无已完成预约</div>';
+            } else {
+                completedList.innerHTML = completedRecords.map(r => renderRecordCard(r, true)).join('');
+            }
+        }
+
+        // 生成单条预约卡片
+        function renderRecordCard(rec, isCompleted) {
+            const cardClass = isCompleted ? 'record-card completed' : 'record-card';
+            return `
+                <div class="${cardClass}" data-record-id="${escapeHtml(rec.id)}">
+                    <div class="record-meta">
+                        <div class="meta-item"><span class="label">孩子：</span><span>${escapeHtml(rec.childName)}</span></div>
+                        <div class="meta-item"><span class="label">关系：</span><span>${escapeHtml(rec.relation)}</span></div>
+                        <div class="meta-item"><span class="label">电话：</span><span>${escapeHtml(rec.contact)}</span></div>
+                    </div>
+                    <div class="record-time">意向时段：${escapeHtml(rec.intentTime)}</div>
+                    <div class="record-time">提交时间：${escapeHtml(rec.signupTime)}</div>
+                    ${isCompleted ? `<div class="record-time" style="background:#e8f5e9;">完成时间：${escapeHtml(rec.completeTime)}</div>` : ''}
+                    <div class="card-actions">
+                        ${!isCompleted ? 
+                            '<button class="btn btn-complete" onclick="markComplete(this)">接待完成</button>' : 
+                            '<button class="btn btn-undo" onclick="undoComplete(this)">撤销完成</button>'
+                        }
+                        <button class="btn btn-delete" onclick="deleteRecord(this)">删除</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // 标记预约为已完成
+        async function markComplete(btn) {
+            const card = btn.closest('.record-card');
+            const recordId = card.getAttribute('data-record-id');
+            const record = allRecords.find(r => r.id == recordId);
+            if (!record) return;
+
+            record.completed = true;
+            record.completeTime = new Date().toLocaleString('zh-CN', { hour12: false });
+            await saveToDb(); // 保存到数据库
+            loadAllRecords(); // 重新加载
+        }
+
+        // 撤销已完成状态
+        async function undoComplete(btn) {
+            const card = btn.closest('.record-card');
+            const recordId = card.getAttribute('data-record-id');
+            const record = allRecords.find(r => r.id == recordId);
+            if (!record) return;
+
+            record.completed = false;
+            record.completeTime = '';
+            await saveToDb(); // 保存到数据库
+            loadAllRecords(); // 重新加载
+        }
+
+        // 删除预约记录
+        async function deleteRecord(btn) {
+            if (!confirm('确定删除这条预约记录吗？删除后不可恢复！')) return;
+            const card = btn.closest('.record-card');
+            const recordId = card.getAttribute('data-record-id');
+            allRecords = allRecords.filter(r => r.id != recordId);
+            await saveToDb(); // 保存到数据库
+            loadAllRecords(); // 重新加载
+        }
+
+        // 保存数据到腾讯云数据库
+        async function saveToDb() {
+            try {
+                // 先清空数据库原有数据，再覆盖写入最新数据
+                const res = await coll.get();
+                for (let item of res.data) {
+                    await coll.doc(item._id).remove();
+                }
+                // 按原数据格式写入，保证和家长页兼容
+                await coll.add({
+                    allData: {
+                        students: allRecords.map(r => ({ id: r.id, childName: r.childName })),
+                        records: allRecords
+                    },
+                    updateTime: new Date().toLocaleString('zh-CN', { hour12: false })
+                });
+            } catch (err) {
+                console.error('保存数据失败：', err);
+                alert('操作失败，数据未同步到云端！');
+            }
+        }
+
+        // 页面加载时自动加载数据
+        window.onload = function() {
+            loadAllRecords();
+            // 每30秒自动刷新一次数据（可选，家长提交后无需手动刷新）
+            setInterval(loadAllRecords, 30000);
+        };
+    </script>
+</body>
+</html>

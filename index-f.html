@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>家长预约 - 家校沟通系统</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background: #e6f0f7;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            padding: 2rem 1rem;
+        }
+        .container {
+            max-width: 600px;
+            width: 100%;
+            background: white;
+            border-radius: 28px;
+            padding: 2rem;
+            box-shadow: 0 16px 28px rgba(0,45,70,0.12);
+        }
+        h1 {
+            color: #174d6b;
+            text-align: center;
+            margin-bottom: 0.5rem;
+        }
+        .sub-title {
+            color: #4a7a9c;
+            text-align: center;
+            margin-bottom: 2rem;
+            font-size: 0.95rem;
+        }
+        .form-group {
+            margin-bottom: 1.2rem;
+        }
+        label {
+            font-weight: 600;
+            color: #1c4b6e;
+            font-size: 0.9rem;
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+        input, select {
+            width: 100%;
+            padding: 1rem 1.2rem;
+            border: 1.5px solid #c0d9ee;
+            border-radius: 40px;
+            font-size: 1rem;
+            background: #fbfeff;
+        }
+        .btn-primary {
+            background: #1b4f72;
+            color: white;
+            border: none;
+            border-radius: 40px;
+            padding: 1rem 2rem;
+            font-weight: 600;
+            font-size: 1.1rem;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 1rem;
+        }
+        .btn-primary:hover {
+            background: #0e3a52;
+        }
+        .note {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            background: #d9ecfa;
+            border-radius: 20px;
+            color: #0b3b5a;
+            font-size: 0.9rem;
+        }
+        .success-msg {
+            color: #15803d;
+            font-weight: 600;
+            text-align: center;
+            margin-top: 1rem;
+            display: none;
+        }
+    </style>
+    <!-- 引入腾讯云SDK -->
+    <script src="https://imgcache.qq.com/qcloud/cloudbase-js-sdk/1.16.1/cloudbase.js"></script>
+</head>
+<body>
+<div class="container">
+    <h1>📅 家校沟通预约</h1>
+    <div class="sub-title">5班 · 家长预约入口</div>
+
+    <div id="successMsg" class="success-msg">✅ 预约提交成功！教师将尽快与您联系核实。</div>
+
+    <div class="form-group">
+        <label>👶 孩子姓名</label>
+        <input type="text" id="childName" placeholder="请输入孩子姓名">
+    </div>
+
+    <div class="form-group">
+        <label>🤝 与孩子关系</label>
+        <input type="text" id="relation" placeholder="例如：母亲、父亲、监护人">
+    </div>
+
+    <div class="form-group">
+        <label>📞 联系电话</label>
+        <input type="tel" id="contact" placeholder="请输入手机号码">
+    </div>
+
+    <div class="form-group">
+        <label>⏰ 意向接待时段</label>
+        <select id="intentTime">
+            <option value="">-- 请选择时段 --</option>
+            <option value="周二 下午 2:30-3:20">周二 下午 2:30-3:20</option>
+            <option value="周二 下午 3:30-4:20">周二 下午 3:30-4:20</option>
+            <option value="周三 下午 2:30-3:20">周三 下午 2:30-3:20</option>
+            <option value="周三 下午 3:30-4:20">周三 下午 3:30-4:20</option>
+            <option value="周四 下午 2:30-3:20">周四 下午 2:30-3:20</option>
+            <option value="周四 下午 3:30-4:20">周四 下午 3:30-4:20</option>
+            <option value="周五 上午 10:10-11:00">周五 上午 10:10-11:00</option>
+        </select>
+    </div>
+
+    <button class="btn-primary" onclick="submitSignup()">📤 提交预约</button>
+
+    <div class="note">
+        ⚠️ 注意事项：
+        <br>1. 提交预约后，教师将通过微信或电话与您联系确认到校时间。
+        <br>2. 教师接待时间：周二至周四下午，周五上午。
+    </div>
+</div>
+
+<script>
+    // ========== 1. 初始化数据库 ==========
+    // 🔴 这里填你的真实环境ID
+    const app = cloudbase.init({
+        env: "my-web-db-0gr2073d0c9f26fe" 
+    });
+    const db = app.database();
+    const coll = db.collection("pageDate");
+
+    // ========== 2. 核心逻辑 ==========
+    let isSubmitting = false; // 防重复提交
+
+    async function submitSignup() {
+        if (isSubmitting) return;
+
+        // 获取表单值
+        const childName = document.getElementById("childName").value.trim();
+        const relation = document.getElementById("relation").value.trim();
+        const contact = document.getElementById("contact").value.trim();
+        const intentTime = document.getElementById("intentTime").value;
+
+        // 简单校验
+        if (!childName || !relation || !contact || !intentTime) {
+            alert("请完整填写所有信息！");
+            return;
+        }
+
+        isSubmitting = true;
+        const submitBtn = document.querySelector(".btn-primary");
+        submitBtn.innerText = "提交中...";
+        submitBtn.disabled = true;
+
+        try {
+            // 1. 先获取云端现有数据
+            const res = await coll.get();
+            let allData = { students: [], records: [] };
+
+            // 2. 如果有数据，读取出来
+            if (res.data.length > 0) {
+                allData = res.data[0].allData;
+                // 先清空云端所有数据（准备覆盖写入）
+                for (let item of res.data) {
+                    await coll.doc(item._id).remove();
+                }
+            }
+
+            // 3. 添加新的预约记录
+            const newRecord = {
+                id: Date.now() + Math.random(),
+                studentId: Date.now().toString(), // 临时ID
+                childName: childName,
+                relation: relation,
+                contact: contact,
+                signupTime: new Date().toLocaleString('zh-CN', { hour12: false }),
+                intentTime: intentTime,
+                confirmedTime: "",
+                confirmedPlace: "",
+                content: "",
+                completed: false,
+                completeTime: "",
+                followUp: false,
+                nextRemind: ""
+            };
+            allData.records.push(newRecord);
+
+            // 去重学生（可选，防止重复添加同名学生）
+            const studentExists = allData.students.some(s => s.childName === childName);
+            if (!studentExists) {
+                allData.students.push({
+                    id: Date.now().toString(),
+                    childName: childName
+                });
+            }
+
+            // 4. 把更新后的数据写回云端
+            await coll.add({
+                allData: allData,
+                updateTime: new Date().toLocaleString()
+            });
+
+            // 成功提示
+            document.getElementById("successMsg").style.display = "block";
+            // 清空表单
+            document.getElementById("childName").value = "";
+            document.getElementById("relation").value = "";
+            document.getElementById("contact").value = "";
+            document.getElementById("intentTime").value = "";
+
+        } catch (err) {
+            console.error("提交失败：", err);
+            alert("提交失败，请检查网络或稍后重试。");
+        } finally {
+            isSubmitting = false;
+            submitBtn.innerText = "📤 提交预约";
+            submitBtn.disabled = false;
+        }
+    }
+</script>
+</body>
+</html>
